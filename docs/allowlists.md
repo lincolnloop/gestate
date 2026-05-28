@@ -43,14 +43,19 @@ Package name, glob, or `name@version-range`.
 
 ## uv — `exclude-newer-package`
 
-`pyproject.toml`:
+Project-level (`pyproject.toml`):
 
 ```toml
 [tool.uv]
 exclude-newer-package = { requests = "ALLOW_ANY", setuptools = "30 days" }
 ```
 
-`ALLOW_ANY` bypasses the cooldown for that package; a duration string applies a different window.
+Global (`~/.config/uv/uv.toml`) — only accepts dates/durations, not `ALLOW_ANY`. Use `"0 days"` to mean "no delay for this package":
+
+```toml
+exclude-newer = "3 days"
+exclude-newer-package = { gestate = "0 days" }
+```
 
 ## npm — not shipped
 
