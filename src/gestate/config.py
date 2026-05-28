@@ -37,11 +37,18 @@ def set_bunfig_min_age(path: Path, seconds: int) -> bool:
 
 def set_uv_exclude_newer(path: Path, value: str) -> bool:
     data = _load(path)
-    if data.get("exclude-newer") == value:
-        return False
-    data["exclude-newer"] = value
-    _dump(path, data)
-    return True
+    changed = False
+    if data.get("exclude-newer") != value:
+        data["exclude-newer"] = value
+        changed = True
+    excludes = data.get("exclude-newer-package", {})
+    if excludes.get("gestate") is not False:
+        excludes["gestate"] = False
+        data["exclude-newer-package"] = excludes
+        changed = True
+    if changed:
+        _dump(path, data)
+    return changed
 
 
 def remove_uv_env_export(profile: Path) -> bool:
@@ -83,9 +90,20 @@ def unset_uv_exclude_newer(path: Path) -> bool:
     if not path.exists():
         return False
     data = _load(path)
-    if "exclude-newer" not in data:
+    changed = False
+    if "exclude-newer" in data:
+        del data["exclude-newer"]
+        changed = True
+    excludes = data.get("exclude-newer-package", {})
+    if "gestate" in excludes:
+        del excludes["gestate"]
+        changed = True
+        if excludes:
+            data["exclude-newer-package"] = excludes
+        else:
+            del data["exclude-newer-package"]
+    if not changed:
         return False
-    del data["exclude-newer"]
     if not data:
         path.unlink()
     else:

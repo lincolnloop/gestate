@@ -104,8 +104,8 @@ TOOL_META = {
         "config": "~/.config/uv/uv.toml",
         "key": "exclude-newer",
         "unit": "relative duration string ('N days')",
-        "set": 'parse TOML, set exclude-newer = "<N> days", re-emit',
-        "revert": "remove key; delete file if empty",
+        "set": 'set exclude-newer = "<N> days" and exclude-newer-package.gestate = false (self-exempt for updates)',
+        "revert": "remove both keys; delete file if empty",
     },
 }
 

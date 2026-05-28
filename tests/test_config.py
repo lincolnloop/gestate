@@ -48,7 +48,10 @@ def test_bunfig_noop_when_already_correct(tmp_path: Path) -> None:
 def test_uv_creates_file_with_parents(tmp_path: Path) -> None:
     cfg = tmp_path / "config" / "uv" / "uv.toml"
     assert set_uv_exclude_newer(cfg, "7 days") is True
-    assert _read(cfg) == {"exclude-newer": "7 days"}
+    assert _read(cfg) == {
+        "exclude-newer": "7 days",
+        "exclude-newer-package": {"gestate": False},
+    }
 
 
 def test_uv_preserves_existing_keys(tmp_path: Path) -> None:
@@ -58,12 +61,37 @@ def test_uv_preserves_existing_keys(tmp_path: Path) -> None:
     data = _read(cfg)
     assert data["index-url"] == "https://pypi.org/simple"
     assert data["exclude-newer"] == "7 days"
+    assert data["exclude-newer-package"] == {"gestate": False}
+
+
+def test_uv_preserves_existing_exclude_newer_package_entries(tmp_path: Path) -> None:
+    cfg = tmp_path / "uv.toml"
+    cfg.write_text(
+        'exclude-newer-package = { setuptools = "30 days", torch = false }\n'
+    )
+    assert set_uv_exclude_newer(cfg, "7 days") is True
+    data = _read(cfg)
+    assert data["exclude-newer-package"] == {
+        "setuptools": "30 days",
+        "torch": False,
+        "gestate": False,
+    }
 
 
 def test_uv_noop_when_already_correct(tmp_path: Path) -> None:
     cfg = tmp_path / "uv.toml"
-    cfg.write_text('exclude-newer = "7 days"\n')
+    cfg.write_text(
+        'exclude-newer = "7 days"\nexclude-newer-package = { gestate = false }\n'
+    )
     assert set_uv_exclude_newer(cfg, "7 days") is False
+
+
+def test_uv_adds_self_exempt_when_only_exclude_newer_present(tmp_path: Path) -> None:
+    cfg = tmp_path / "uv.toml"
+    cfg.write_text('exclude-newer = "7 days"\n')
+    assert set_uv_exclude_newer(cfg, "7 days") is True
+    data = _read(cfg)
+    assert data["exclude-newer-package"] == {"gestate": False}
 
 
 def test_remove_uv_env_strips_line_and_backs_up(tmp_path: Path) -> None:
@@ -155,9 +183,11 @@ def test_unset_bunfig_noop_when_file_missing(tmp_path: Path) -> None:
     assert unset_bunfig_min_age(tmp_path / ".bunfig.toml") is False
 
 
-def test_unset_uv_removes_key_and_deletes_file_when_empty(tmp_path: Path) -> None:
+def test_unset_uv_removes_keys_and_deletes_file_when_empty(tmp_path: Path) -> None:
     cfg = tmp_path / "uv.toml"
-    cfg.write_text('exclude-newer = "7 days"\n')
+    cfg.write_text(
+        'exclude-newer = "7 days"\nexclude-newer-package = { gestate = false }\n'
+    )
     assert unset_uv_exclude_newer(cfg) is True
     assert not cfg.exists()
 
@@ -170,6 +200,18 @@ def test_unset_uv_preserves_other_keys(tmp_path: Path) -> None:
     text = cfg.read_text()
     assert "exclude-newer" not in text
     assert "index-url" in text
+
+
+def test_unset_uv_preserves_other_exclude_newer_package_entries(tmp_path: Path) -> None:
+    cfg = tmp_path / "uv.toml"
+    cfg.write_text(
+        'exclude-newer = "7 days"\n'
+        'exclude-newer-package = { gestate = false, setuptools = "30 days" }\n'
+    )
+    assert unset_uv_exclude_newer(cfg) is True
+    data = _read(cfg)
+    assert "exclude-newer" not in data
+    assert data["exclude-newer-package"] == {"setuptools": "30 days"}
 
 
 def test_remove_deno_alias_strips_our_line_and_keeps_rest(tmp_path: Path) -> None:
