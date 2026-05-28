@@ -1,0 +1,47 @@
+[project]
+site_name = "gestate"
+site_description = "Set a minimum release age on local package managers to defend against zero-day supply chain attacks."
+site_url = "https://lincolnloop.github.io/gestate/"
+repo_url = "https://github.com/lincolnloop/gestate"
+repo_name = "lincolnloop/gestate"
+docs_dir = "docs"
+
+copyright = "Copyright &copy; 2026 Lincoln Loop"
+
+nav = [
+  { "Overview" = "index.md" },
+  { "Allowlists" = "allowlists.md" },
+  { "Complementary controls" = "complementary.md" },
+]
+
+[project.theme]
+language = "en"
+features = [
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.attr_list]
+[project.markdown_extensions.toc]
+permalink = true
+[project.markdown_extensions.pymdownx.highlight]
+anchor_linenums = true
+[project.markdown_extensions.pymdownx.inlinehilite]
+[project.markdown_extensions.pymdownx.superfences]
+[project.markdown_extensions.pymdownx.tabbed]
+alternate_style = true
