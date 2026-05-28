@@ -1,4 +1,14 @@
-from gestate.cli import TOOL_ORDER, build_revert_rows, build_rows, targets_for
+from pathlib import Path
+
+from gestate.cli import (
+    LOCAL_TOOL_ORDER,
+    TOOL_ORDER,
+    apply_local,
+    build_revert_rows,
+    build_rows,
+    revert_local,
+    targets_for,
+)
 
 
 def test_targets_for_7_days() -> None:
@@ -159,3 +169,50 @@ def test_revert_skips_foreign_deno_alias() -> None:
     deno_row = next(r for r in rows if r[0] == "deno")
     assert deno_row[3] is False
     assert "foreign" in deno_row[2]
+
+
+def test_local_tool_order_excludes_pip() -> None:
+    assert "pip" not in LOCAL_TOOL_ORDER
+    assert set(LOCAL_TOOL_ORDER) == set(TOOL_ORDER) - {"pip"}
+
+
+class TestApplyLocal:
+    def test_configures_only_detected_tools(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text("")
+        results = apply_local(7, tmp_path)
+        assert {tool for tool, _, _ in results} == {"uv"}
+        assert (tmp_path / "uv.toml").exists()
+
+    def test_empty_repo_configures_nothing(self, tmp_path: Path) -> None:
+        assert apply_local(7, tmp_path) == []
+
+    def test_polyglot_repo_configures_each(self, tmp_path: Path) -> None:
+        (tmp_path / "package-lock.json").write_text("{}")
+        (tmp_path / "deno.json").write_text("{}")
+        results = apply_local(7, tmp_path)
+        assert {tool for tool, _, _ in results} == {"npm", "deno"}
+
+    def test_results_sorted_by_tool_order(self, tmp_path: Path) -> None:
+        (tmp_path / "deno.json").write_text("{}")
+        (tmp_path / "package-lock.json").write_text("{}")
+        results = apply_local(7, tmp_path)
+        tools = [tool for tool, _, _ in results]
+        assert tools == [t for t in LOCAL_TOOL_ORDER if t in tools]
+
+    def test_reports_manual_for_jsonc_deno(self, tmp_path: Path) -> None:
+        (tmp_path / "deno.json").write_text('{\n  // comment\n}\n')
+        results = apply_local(7, tmp_path)
+        deno = next(r for r in results if r[0] == "deno")
+        assert deno[2] == "manual"
+
+
+class TestRevertLocal:
+    def test_removes_configured_tools(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text("")
+        apply_local(7, tmp_path)
+        results = revert_local(tmp_path)
+        assert any(tool == "uv" and res == "removed" for tool, _, res in results)
+        assert not (tmp_path / "uv.toml").exists()
+
+    def test_empty_repo_reverts_nothing(self, tmp_path: Path) -> None:
+        assert revert_local(tmp_path) == []

@@ -8,7 +8,9 @@ Set a minimum release age on local package managers so installs ignore versions 
 uvx gestate                  # interactive
 uvx gestate set 3            # 3-day minimum, installed tools only
 uvx gestate set 3 --all      # also pre-configure file-based tools (bun, deno, uv)
+uvx gestate set 3 --local    # write per-project config files in the current repo
 uvx gestate revert           # remove gestate's settings
+uvx gestate revert --local   # remove the per-project gate from this repo
 uvx gestate explain bun      # show how one tool's setting is stored
 uvx gestate trust my-pkg --python  # exempt a package from the age delay
 uvx gestate trust --rm my-pkg      # remove an exemption
@@ -36,6 +38,21 @@ Plain text output is used when stdout isn't a terminal (no Rich tables/colors).
 Scope:
 - default — only configure installed tools
 - `--all` — also pre-write config files for `bun`, `deno`, `uv` even if they aren't installed yet
+
+## Project-local policy (`--local`)
+
+`gestate set <days> --local` writes each tool's **native, committed-to-the-repo** config so the gate travels with the project and applies to anyone who clones it — even collaborators who never ran gestate. It only configures tools the repo gives evidence of (a lockfile, manifest, or existing tool config in the current directory), so it won't litter a JS repo with `uv.toml` or vice versa.
+
+| Tool | Project file (cwd) | Key (unit) |
+|---|---|---|
+| npm  | `.npmrc`               | `min-release-age` (days) |
+| pnpm | `pnpm-workspace.yaml`  | `minimumReleaseAge` (minutes) |
+| yarn | `.yarnrc.yml`          | `npmMinimalAgeGate` (minutes) |
+| bun  | `bunfig.toml`          | `[install] minimumReleaseAge` (seconds) |
+| deno | `deno.json`            | `minimumDependencyAge` (`P<N>D`) |
+| uv   | `uv.toml`              | `exclude-newer` (`"N days"`) |
+
+`pip` has no per-project config (and no dependency-age gate), so it's skipped. If a `deno.json` has comments (JSONC), gestate won't rewrite it — it prints the line to add yourself. `revert --local` removes the key and deletes any file it leaves empty.
 
 ## Revert
 

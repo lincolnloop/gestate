@@ -25,6 +25,9 @@ dependencies = [
     "tomli-w>=1.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/lincolnloop/gestate"
+
 [project.scripts]
 gestate = "gestate.cli:main"
 
