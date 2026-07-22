@@ -21,6 +21,7 @@ classifiers = [
 ]
 dependencies = [
     "rich>=13",
+    "ruamel-yaml>=0.19.1",
     "tomli-w>=1.0",
 ]
 

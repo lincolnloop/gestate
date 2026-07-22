@@ -58,3 +58,39 @@ def uv_config_path() -> Path:
 
 def bunfig_path() -> Path:
     return Path.home() / ".bunfig.toml"
+
+
+def detect_project_tools(base: Path | None = None) -> set[str]:
+    """Return tools a project gives evidence of (lockfile / manifest / config)."""
+    base = Path(base or Path.cwd())
+
+    def has(*names: str) -> bool:
+        return any((base / name).exists() for name in names)
+
+    tools: set[str] = set()
+
+    node_lock = {
+        "npm": has("package-lock.json"),
+        "pnpm": has("pnpm-lock.yaml", "pnpm-workspace.yaml"),
+        "yarn": has("yarn.lock"),
+        "bun": has("bun.lock", "bun.lockb"),
+    }
+    tools.update(tool for tool, present in node_lock.items() if present)
+
+    if has(".npmrc"):
+        tools.add("npm")
+    if has(".yarnrc.yml"):
+        tools.add("yarn")
+    if has("bunfig.toml"):
+        tools.add("bun")
+
+    # bare package.json with no node lockfile -> assume npm
+    if has("package.json") and not any(node_lock.values()):
+        tools.add("npm")
+
+    if has("uv.lock", "pyproject.toml", "uv.toml"):
+        tools.add("uv")
+    if has("deno.json", "deno.jsonc", "deno.lock"):
+        tools.add("deno")
+
+    return tools

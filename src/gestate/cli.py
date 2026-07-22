@@ -4,6 +4,7 @@ import argparse
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 from rich.console import Console
 from rich.panel import Panel
@@ -23,9 +24,18 @@ from .config import (
 from .detect import (
     bunfig_path,
     detect_profile,
+    detect_project_tools,
     detect_tools,
     uv_config_path,
     yarn_major,
+)
+from .trust import (
+    SUPPORTED,
+    UNSUPPORTED,
+    UnsupportedToolError,
+    trusted as trust_list,
+    trust as trust_add,
+    untrust as trust_remove,
 )
 from .status import (
     bun_current,
@@ -47,8 +57,15 @@ WHY_INTRO = (
 )
 
 TOOL_ORDER = ["npm", "pnpm", "yarn", "bun", "deno", "pip", "uv"]
+# pip has no per-project config and no dependency-age gate, excluded from local ops
+LOCAL_TOOL_ORDER = [t for t in TOOL_ORDER if t != "pip"]
 FILE_BASED = {"bun", "deno", "uv"}
 DENO_OUR_PREFIX = "alias deno='command deno --minimum-dependency-age="
+
+# Ecosystem groups for auto-detecting which tools to apply trust/untrust to.
+NODE_TOOLS = {"npm", "pnpm", "yarn", "bun"}
+PYTHON_TOOLS = {"uv"}
+
 
 TOOL_META = {
     "npm": {
@@ -594,6 +611,179 @@ def _do_set(
     return 0
 
 
+def _eco(args) -> str | None:
+    """Convert --python / --node flags to an ecosystem string."""
+    if getattr(args, "python", False):
+        return "python"
+    if getattr(args, "node", False):
+        return "node"
+    return None
+
+
+def _resolve_ecosystem(
+    eco: str | None, local: bool, package: str | None
+) -> list[str]:
+    """Return which tools to operate on, in display order.
+
+    Ecosystem resolution order:
+    1. Explicit --python / --node → use that ecosystem's tools
+    2. Package starts with @ → Node (scoped packages don't exist in Python)
+    3. cwd has package.json → Node
+    4. cwd has pyproject.toml → Python
+    5. No hints, no flag, package given → empty (caller prompts)
+    6. No hints, no flag, no package (trusted) → show all
+    """
+    if eco == "python":
+        ecosystem = PYTHON_TOOLS
+    elif eco == "node":
+        ecosystem = NODE_TOOLS
+    elif package and package.startswith("@"):
+        ecosystem = NODE_TOOLS
+    elif package:
+        # Try cwd heuristics.
+        cwd = Path.cwd()
+        if (cwd / "package.json").exists():
+            ecosystem = NODE_TOOLS
+        elif (cwd / "pyproject.toml").exists():
+            ecosystem = PYTHON_TOOLS
+        else:
+            return []  # ambiguous — caller prompts for --ecosystem
+    else:
+        ecosystem = None  # trusted without --ecosystem: show all
+
+    if local:
+        detected = detect_project_tools()
+    else:
+        detected = {t for t, installed in detect_tools().items() if installed}
+
+    candidates = [t for t in LOCAL_TOOL_ORDER if t in detected and t in SUPPORTED]
+
+    if ecosystem is None:
+        return candidates
+    return [t for t in candidates if t in ecosystem]
+
+
+def _do_trust(package: str, ecosystem: str | None, local: bool) -> int:
+    """Add *package* to the allowlist of one or more tools."""
+    targets = _resolve_ecosystem(ecosystem, local, package)
+    if not targets:
+        console.print(
+            "[yellow]Couldn't determine which ecosystem this package belongs to.[/]\n"
+            "Use [bold]--python[/] or [bold]--node[/]."
+        )
+        return 1
+
+    scope = "project" if local else "global"
+    console.print(
+        f"Trusting [bold]{package}[/] in {scope} config "
+        f"({', '.join(targets)}):"
+    )
+
+    ok = True
+    for t in targets:
+        try:
+            result = trust_add(t, package, local=local)
+        except UnsupportedToolError as exc:
+            console.print(f"  [yellow]{t}[/]: {exc}")
+            ok = False
+            continue
+        if result == "unchanged":
+            console.print(f"  [dim]{t} — already trusted[/]")
+        else:
+            verb = "created" if result == "created" else "updated"
+            console.print(f"  [green]{t}[/] {verb}")
+
+    # Warn about detected but unsupported tools in the same ecosystem.
+    if not ecosystem:
+        detected = detect_project_tools() if local else {
+            t for t, i in detect_tools().items() if i
+        }
+        for t in sorted(detected):
+            if t in UNSUPPORTED:
+                console.print(f"  [yellow]{t}[/]: {UNSUPPORTED[t]}")
+
+    return 0 if ok else 1
+
+
+def _do_untrust(package: str, ecosystem: str | None, local: bool) -> int:
+    """Remove *package* from the allowlist of one or more tools."""
+    targets = _resolve_ecosystem(ecosystem, local, package)
+    if not targets:
+        console.print(
+            "[yellow]Couldn't determine which ecosystem this package belongs to.[/]\n"
+            "Use [bold]--python[/] or [bold]--node[/]."
+        )
+        return 1
+
+    scope = "project" if local else "global"
+    console.print(
+        f"Untrusting [bold]{package}[/] in {scope} config "
+        f"({', '.join(targets)}):"
+    )
+
+    ok = True
+    for t in targets:
+        try:
+            result = trust_remove(t, package, local=local)
+        except UnsupportedToolError as exc:
+            console.print(f"  [yellow]{t}[/]: {exc}")
+            ok = False
+            continue
+        if result == "absent":
+            console.print(f"  [dim]{t} — was not trusted[/]")
+        else:
+            console.print(f"  [green]{t}[/] removed")
+    return 0 if ok else 1
+
+
+def _do_trusted(ecosystem: str | None, local: bool) -> int:
+    """List trusted packages for one or more tools."""
+    targets = _resolve_ecosystem(ecosystem, local, None)
+    scope_label = str(Path.cwd()) if local else "global"
+
+    if not targets:
+        console.print(
+            f"[yellow]No supported package managers with {'project' if local else 'global'} config detected.[/]"
+        )
+        return 0
+
+    rows: list[tuple[str, str]] = []
+    for t in targets:
+        try:
+            pkgs = trust_list(t, local=local)
+        except UnsupportedToolError:
+            continue
+        rows.append((t, ", ".join(pkgs) if pkgs else "[dim](none)[/]"))
+
+    if _plain():
+        print(f"Trusted packages ({scope_label}):")
+        for tool_name, pkgs in rows:
+            print(f"  {tool_name:<6} {_strip_markup(pkgs)}")
+        return 0
+
+    table = Table(
+        title=f"Trusted packages ([dim]{scope_label}[/])",
+        header_style="bold cyan",
+    )
+    table.add_column("Tool", style="cyan")
+    table.add_column("Packages")
+    for tool_name, pkgs in rows:
+        table.add_row(tool_name, pkgs)
+    console.print(table)
+
+    # Show unsupported but detected tools.
+    if not ecosystem:
+        detected = detect_project_tools() if local else {
+            t for t, i in detect_tools().items() if i
+        }
+        unsup = [t for t in sorted(detected) if t in UNSUPPORTED]
+        if unsup:
+            console.print()
+            for t in unsup:
+                console.print(f"[yellow]{t}[/]: {UNSUPPORTED[t]}")
+    return 0
+
+
 def _do_explain(tool: str) -> int:
     meta = TOOL_META[tool]
     current = _read_current(tool)
@@ -646,10 +836,33 @@ def _main() -> int:
     )
     explain_p.add_argument("tool", choices=TOOL_ORDER)
 
+    for sub_p in (sub.add_parser("trust", help="Exempt a package from the release-age delay."),
+                  sub.add_parser("untrust", help="Remove a package from the release-age exemption list.")):
+        sub_p.add_argument("package", help="Package name or glob pattern (e.g. @myorg/*).")
+        eco = sub_p.add_mutually_exclusive_group()
+        eco.add_argument("--python", action="store_true", help="Package is in the Python ecosystem.")
+        eco.add_argument("--node", action="store_true", help="Package is in the Node ecosystem.")
+        sub_p.add_argument("--local", action="store_true", help="Edit per-project config instead of global.")
+
+    trusted_p = sub.add_parser("trusted", help="List currently trusted (exempt) packages.")
+    eco = trusted_p.add_mutually_exclusive_group()
+    eco.add_argument("--python", action="store_true", help="Show Python ecosystem only.")
+    eco.add_argument("--node", action="store_true", help="Show Node ecosystem only.")
+    trusted_p.add_argument("--local", action="store_true")
+
     args = parser.parse_args()
 
     if args.command == "explain":
         return _do_explain(args.tool)
+
+    if args.command == "trust":
+        return _do_trust(args.package, _eco(args), args.local)
+
+    if args.command == "untrust":
+        return _do_untrust(args.package, _eco(args), args.local)
+
+    if args.command == "trusted":
+        return _do_trusted(_eco(args), args.local)
 
     if args.command is None and not sys.stdin.isatty():
         console.print(
