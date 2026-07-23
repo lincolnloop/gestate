@@ -715,25 +715,27 @@ def _do_untrust(package: str, ecosystem: str | None, local: bool) -> int:
         )
         return 1
 
-    scope = "project" if local else "global"
-    console.print(
-        f"Untrusting [bold]{package}[/] in {scope} config "
-        f"({', '.join(targets)}):"
-    )
-
-    ok = True
+    removed: list[str] = []
     for t in targets:
         try:
             result = trust_remove(t, package, local=local)
-        except UnsupportedToolError as exc:
-            console.print(f"  [yellow]{t}[/]: {exc}")
-            ok = False
+        except UnsupportedToolError:
             continue
-        if result == "absent":
-            console.print(f"  [dim]{t} — was not trusted[/]")
-        else:
-            console.print(f"  [green]{t}[/] removed")
-    return 0 if ok else 1
+        if result != "absent":
+            removed.append(t)
+
+    if not removed:
+        console.print(
+            f"[yellow]{package}[/] was not trusted in any tool."
+        )
+        return 1
+
+    scope = "project" if local else "global"
+    console.print(
+        f"Untrusted [bold]{package}[/] from {scope} config "
+        f"({', '.join(removed)})."
+    )
+    return 0
 
 
 def _do_trusted(ecosystem: str | None, local: bool) -> int:
@@ -836,19 +838,18 @@ def _main() -> int:
     )
     explain_p.add_argument("tool", choices=TOOL_ORDER)
 
-    for sub_p in (sub.add_parser("trust", help="Exempt a package from the release-age delay."),
-                  sub.add_parser("untrust", help="Remove a package from the release-age exemption list.")):
-        sub_p.add_argument("package", help="Package name or glob pattern (e.g. @myorg/*).")
-        eco = sub_p.add_mutually_exclusive_group()
-        eco.add_argument("--python", action="store_true", help="Package is in the Python ecosystem.")
-        eco.add_argument("--node", action="store_true", help="Package is in the Node ecosystem.")
-        sub_p.add_argument("--local", action="store_true", help="Edit per-project config instead of global.")
-
-    trusted_p = sub.add_parser("trusted", help="List currently trusted (exempt) packages.")
-    eco = trusted_p.add_mutually_exclusive_group()
-    eco.add_argument("--python", action="store_true", help="Show Python ecosystem only.")
-    eco.add_argument("--node", action="store_true", help="Show Node ecosystem only.")
-    trusted_p.add_argument("--local", action="store_true")
+    trust_p = sub.add_parser(
+        "trust", help="Manage per-package release-age exemptions."
+    )
+    trust_p.add_argument(
+        "package", nargs="?",
+        help="Package name or glob pattern to trust (omit to list).",
+    )
+    eco = trust_p.add_mutually_exclusive_group()
+    eco.add_argument("--python", action="store_true", help="Package is in the Python ecosystem.")
+    eco.add_argument("--node", action="store_true", help="Package is in the Node ecosystem.")
+    trust_p.add_argument("--local", action="store_true", help="Edit per-project config instead of global.")
+    trust_p.add_argument("--rm", metavar="PACKAGE", help="Remove a package from the allowlist.")
 
     args = parser.parse_args()
 
@@ -856,12 +857,10 @@ def _main() -> int:
         return _do_explain(args.tool)
 
     if args.command == "trust":
-        return _do_trust(args.package, _eco(args), args.local)
-
-    if args.command == "untrust":
-        return _do_untrust(args.package, _eco(args), args.local)
-
-    if args.command == "trusted":
+        if args.rm:
+            return _do_untrust(args.rm, _eco(args), args.local)
+        if args.package:
+            return _do_trust(args.package, _eco(args), args.local)
         return _do_trusted(_eco(args), args.local)
 
     if args.command is None and not sys.stdin.isatty():

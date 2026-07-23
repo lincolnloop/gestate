@@ -10,6 +10,9 @@ uvx gestate set 3            # 3-day minimum, installed tools only
 uvx gestate set 3 --all      # also pre-configure file-based tools (bun, deno, uv)
 uvx gestate revert           # remove gestate's settings
 uvx gestate explain bun      # show how one tool's setting is stored
+uvx gestate trust my-pkg --python  # exempt a package from the age delay
+uvx gestate trust --rm my-pkg      # remove an exemption
+uvx gestate trust                  # list trusted packages
 ```
 
 Interactive mode always shows a plan and asks for explicit confirmation before touching anything. The subcommands skip the confirm — meant for scripts, not your daily shell. Running with no subcommand outside a TTY exits with an error.
@@ -44,9 +47,22 @@ Scope:
 
 Backups (`.bak`) are written next to any edited shell-profile or TOML file.
 
-## Allowlists
+## Per-package exemptions (`trust`)
 
-If you publish packages of your own and want them exempt from the delay, see [docs/allowlists.md](docs/allowlists.md). Most managers support an exclude list; npm and pip don't yet.
+`gestate trust` lets you exempt specific packages from the age delay so they always get the latest version:
+
+```
+gestate trust @myorg/*              # auto-detects Node (scoped package)
+gestate trust my-lib --python       # exempt in uv
+ 
+gestate trust --rm my-lib --python  # remove exemption
+gestate trust                       # list all trusted packages
+gestate trust --python              # list Python ecosystem only
+```
+
+The `--python` / `--node` flags are optional — gestate auto-detects the ecosystem from scoped packages (`@scope/name` → Node) or the current directory (`pyproject.toml` → Python, `package.json` → Node). When it can't tell, it asks you to specify.
+
+Supported tools: **bun**, **uv**, **yarn**, **pnpm** (project-local only). **npm**, **deno**, and **pip** don't support per-package allowlists and print a warning. For manual config details, see [docs/allowlists.md](docs/allowlists.md).
 
 ## Caveats
 
