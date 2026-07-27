@@ -1,11 +1,7 @@
-"""Project-local config: write each tool's native per-repo age gate.
+"""Write each tool's native per-repo age gate so the policy travels with the project.
 
-Unlike the global path (which configures a user's whole machine), these helpers
-write committed-to-the-repo files that the tools honor natively — so the policy
-travels with the project and applies even to collaborators who never ran gestate.
-
-All functions are pure over a *base* directory (the project root). pip is absent
-on purpose: it has no per-project config and no dependency-age gate.
+All functions are pure over a *base* directory. pip is absent on purpose — it has
+no per-project config and no dependency-age gate.
 """
 
 import json
