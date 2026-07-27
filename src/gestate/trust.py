@@ -15,6 +15,8 @@ from pathlib import Path
 import tomli_w
 from ruamel.yaml import YAML
 
+from .local import PROJECT_FILES
+
 _yaml = YAML()
 _yaml.preserve_quotes = True
 
@@ -224,14 +226,6 @@ _TOOLS: dict[str, tuple] = {
     "uv": (_uv_trusted, _uv_trust, _uv_untrust),
     "yarn": (_yarn_trusted, _yarn_trust, _yarn_untrust),
     "pnpm": (_pnpm_trusted, _pnpm_trust, _pnpm_untrust),
-}
-
-# Project-level file names (relative to project root).
-PROJECT_FILES: dict[str, str] = {
-    "bun": "bunfig.toml",
-    "uv": "uv.toml",
-    "yarn": ".yarnrc.yml",
-    "pnpm": "pnpm-workspace.yaml",
 }
 
 SUPPORTED = frozenset(_TOOLS)
