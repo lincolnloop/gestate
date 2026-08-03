@@ -85,7 +85,7 @@ Supported tools: **bun**, **uv**, **yarn**, **pnpm**, **npm** (requires npm ≥ 
 
 - **yarn**: 4.10+ only. Older yarn is detected and skipped.
 - **deno**: no global config exists; the shell alias only covers interactive shells. For CI, pass `--minimum-dependency-age=P<N>D` to `deno install`/`deno update`, or commit a project `deno.json` with `"minimumDependencyAge": "P<N>D"`.
-- **npm trust**: requires npm ≥ 11.17.0 (older npm ignores `min-release-age-exclude`); early releases didn't honor it in `npx` or every reify path.
+- **npm trust**: requires npm ≥ 11.17.0. gestate skips npm with a note when the installed npm is older (global scope only — a project `.npmrc` is still written, since it's enforced by whoever installs). Early npm releases didn't honor `min-release-age-exclude` in `npx` or every reify path.
 - **pip exclude**: none — `global.uploaded-prior-to` is global only.
 
 For PR-creation guards (Dependabot, Renovate) and adjacent layers, see [docs/complementary.md](docs/complementary.md).

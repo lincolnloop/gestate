@@ -26,6 +26,7 @@ from .detect import (
     detect_profile,
     detect_project_tools,
     detect_tools,
+    npm_version,
     uv_config_path,
     yarn_major,
 )
@@ -654,6 +655,17 @@ def _eco(args) -> str | None:
     return None
 
 
+def _npm_trust_ok(local: bool) -> bool:
+    """npm's min-release-age-exclude needs >= 11.17.0.
+
+    Only enforced for global config — a project .npmrc is honored by whoever
+    installs with a recent npm, so writing it locally is safe regardless.
+    """
+    if local:
+        return True
+    return (npm_version() or (0, 0)) >= (11, 17)
+
+
 def _resolve_ecosystem(
     eco: str | None, local: bool, package: str | None
 ) -> list[str]:
@@ -715,6 +727,11 @@ def _do_trust(package: str, ecosystem: str | None, local: bool) -> int:
 
     ok = True
     for t in targets:
+        if t == "npm" and not _npm_trust_ok(local):
+            console.print(
+                f"  [yellow]{t}[/] — skipped (min-release-age-exclude needs npm ≥ 11.17.0)"
+            )
+            continue
         try:
             result = trust_add(t, package, local=local)
         except UnsupportedToolError as exc:
@@ -751,6 +768,11 @@ def _do_untrust(package: str, ecosystem: str | None, local: bool) -> int:
 
     removed: list[str] = []
     for t in targets:
+        if t == "npm" and not _npm_trust_ok(local):
+            console.print(
+                f"  [yellow]{t}[/] — skipped (min-release-age-exclude needs npm ≥ 11.17.0)"
+            )
+            continue
         try:
             result = trust_remove(t, package, local=local)
         except UnsupportedToolError:
@@ -785,6 +807,11 @@ def _do_trusted(ecosystem: str | None, local: bool) -> int:
 
     rows: list[tuple[str, str]] = []
     for t in targets:
+        if t == "npm" and not _npm_trust_ok(local):
+            console.print(
+                f"  [yellow]{t}[/] — skipped (min-release-age-exclude needs npm ≥ 11.17.0)"
+            )
+            continue
         try:
             pkgs = trust_list(t, local=local)
         except UnsupportedToolError:

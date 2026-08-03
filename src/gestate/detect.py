@@ -29,6 +29,27 @@ def yarn_major() -> int | None:
         return None
 
 
+def npm_version() -> tuple[int, int] | None:
+    """Return npm's (major, minor), or None if npm is missing or unparseable."""
+    if not have("npm"):
+        return None
+    try:
+        result = subprocess.run(
+            ["npm", "--version"], capture_output=True, text=True, check=True, timeout=5
+        )
+    except (
+        subprocess.CalledProcessError,
+        FileNotFoundError,
+        subprocess.TimeoutExpired,
+    ):
+        return None
+    try:
+        major, minor, *_ = result.stdout.strip().split(".")
+        return int(major), int(minor)
+    except (ValueError, IndexError):
+        return None
+
+
 def detect_tools() -> dict[str, bool]:
     return {
         "npm": have("npm"),
