@@ -14,6 +14,9 @@ uvx gestate set 3            # 3-day minimum, installed tools only
 uvx gestate set 3 --all      # also pre-configure file-based tools (bun, deno, uv)
 uvx gestate revert           # remove gestate's settings
 uvx gestate explain bun      # show how one tool's setting is stored
+uvx gestate trust my-pkg     # exempt a package from the age delay
+uvx gestate trust --rm my-pkg  # remove an exemption
+uvx gestate trust            # list trusted packages
 ```
 
 Interactive mode always shows a plan and asks for confirmation before touching anything. The subcommands skip the confirm — meant for scripts, not your daily shell.
