@@ -38,3 +38,4 @@ Interactive mode always shows a plan and asks for confirmation before touching a
 - [Allowlists](allowlists.md) — exempt your own packages from the delay
 - [Complementary controls](complementary.md) — pair gestate with PR-creation guards and other defense layers
 - [Source on GitHub](https://github.com/lincolnloop/gestate)
+- [Package on PyPI](https://pypi.org/project/gestate/)
