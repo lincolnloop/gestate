@@ -27,15 +27,6 @@ def _tmp() -> Iterator[Path]:
 # ── unsupported tools ──────────────────────────────────────────────────────
 
 
-def test_unsupported_npm() -> None:
-    with _tmp() as base:
-        try:
-            trust("npm", "foo", local=True, base=base)
-            raise AssertionError("expected UnsupportedToolError")
-        except UnsupportedToolError as e:
-            assert "npm/cli#8994" in str(e)
-
-
 def test_unsupported_deno() -> None:
     with _tmp() as base:
         try:
@@ -61,6 +52,84 @@ def test_unknown_tool() -> None:
             raise AssertionError("expected UnsupportedToolError")
         except UnsupportedToolError:
             pass
+
+
+# ── npm ────────────────────────────────────────────────────────────────────
+
+
+def test_npm_trust_creates_file() -> None:
+    with _tmp() as base:
+        assert trust("npm", "@myorg/*", local=True, base=base) == "created"
+        assert (base / ".npmrc").exists()
+        assert "min-release-age-exclude[]=@myorg/*" in (base / ".npmrc").read_text()
+
+
+def test_npm_trust_appends_to_existing() -> None:
+    with _tmp() as base:
+        cfg = base / ".npmrc"
+        cfg.write_text("min-release-age=7\n")
+        assert trust("npm", "my-internal-pkg", local=True, base=base) == "updated"
+        content = cfg.read_text()
+        assert "min-release-age=7" in content
+        assert "min-release-age-exclude[]=my-internal-pkg" in content
+
+
+def test_npm_trust_duplicate_is_unchanged() -> None:
+    with _tmp() as base:
+        trust("npm", "typescript", local=True, base=base)
+        assert trust("npm", "typescript", local=True, base=base) == "unchanged"
+
+
+def test_npm_trusted_empty_when_no_file() -> None:
+    with _tmp() as base:
+        assert trusted("npm", local=True, base=base) == []
+
+
+def test_npm_trusted_returns_packages() -> None:
+    with _tmp() as base:
+        trust("npm", "@myorg/*", local=True, base=base)
+        trust("npm", "typescript", local=True, base=base)
+        assert trusted("npm", local=True, base=base) == ["@myorg/*", "typescript"]
+
+
+def test_npm_trusted_reads_bare_key_too() -> None:
+    """Accept the non-array spelling min-release-age-exclude= too."""
+    with _tmp() as base:
+        cfg = base / ".npmrc"
+        cfg.write_text("min-release-age-exclude=legacy-pkg\n")
+        assert trusted("npm", local=True, base=base) == ["legacy-pkg"]
+
+
+def test_npm_untrust_removes_package() -> None:
+    with _tmp() as base:
+        trust("npm", "@myorg/*", local=True, base=base)
+        trust("npm", "typescript", local=True, base=base)
+        assert untrust("npm", "@myorg/*", local=True, base=base) == "removed"
+        assert trusted("npm", local=True, base=base) == ["typescript"]
+
+
+def test_npm_untrust_last_package_deletes_file() -> None:
+    with _tmp() as base:
+        trust("npm", "@myorg/*", local=True, base=base)
+        untrust("npm", "@myorg/*", local=True, base=base)
+        assert not (base / ".npmrc").exists()
+
+
+def test_npm_untrust_preserves_other_keys() -> None:
+    with _tmp() as base:
+        cfg = base / ".npmrc"
+        cfg.write_text("min-release-age=7\nregistry=https://registry.example.com\n")
+        trust("npm", "pkg", local=True, base=base)
+        untrust("npm", "pkg", local=True, base=base)
+        content = cfg.read_text()
+        assert "min-release-age=7" in content
+        assert "registry=https://registry.example.com" in content
+        assert "exclude" not in content
+
+
+def test_npm_untrust_absent_when_not_trusted() -> None:
+    with _tmp() as base:
+        assert untrust("npm", "nope", local=True, base=base) == "absent"
 
 
 # ── bun ────────────────────────────────────────────────────────────────────
@@ -291,6 +360,7 @@ def test_round_trip_preserves_other_keys() -> None:
                 "uv": "uv.toml",
                 "yarn": ".yarnrc.yml",
                 "pnpm": "pnpm-workspace.yaml",
+                "npm": ".npmrc",
             }[tool]
             cfg = base / file_name
 
@@ -302,6 +372,8 @@ def test_round_trip_preserves_other_keys() -> None:
                 cfg.write_text("npmMinimalAgeGate: 10080\n")
             elif tool == "pnpm":
                 cfg.write_text("packages:\n- packages/*\n")
+            elif tool == "npm":
+                cfg.write_text("min-release-age=7\n")
 
             original = cfg.read_text()
             trust(tool, "test-pkg", local=True, base=base)

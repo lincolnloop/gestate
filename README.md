@@ -79,13 +79,13 @@ gestate trust --python              # list Python ecosystem only
 
 The `--python` / `--node` flags are optional — gestate auto-detects the ecosystem from scoped packages (`@scope/name` → Node) or the current directory (`pyproject.toml` → Python, `package.json` → Node). When it can't tell, it asks you to specify.
 
-Supported tools: **bun**, **uv**, **yarn**, **pnpm** (project-local only). **npm**, **deno**, and **pip** don't support per-package allowlists and print a warning. For manual config details, see [docs/allowlists.md](docs/allowlists.md).
+Supported tools: **bun**, **uv**, **yarn**, **pnpm**, **npm** (requires npm ≥ 11.17.0). **deno** and **pip** don't support per-package allowlists and print a warning. For manual config details, see [docs/allowlists.md](docs/allowlists.md).
 
 ## Caveats
 
 - **yarn**: 4.10+ only. Older yarn is detected and skipped.
 - **deno**: no global config exists; the shell alias only covers interactive shells. For CI, pass `--minimum-dependency-age=P<N>D` to `deno install`/`deno update`, or commit a project `deno.json` with `"minimumDependencyAge": "P<N>D"`.
-- **npm exclude**: tracked in [npm/cli#8994](https://github.com/npm/cli/issues/8994).
+- **npm trust**: requires npm ≥ 11.17.0 (older npm ignores `min-release-age-exclude`); early releases didn't honor it in `npx` or every reify path.
 - **pip exclude**: none — `global.uploaded-prior-to` is global only.
 
 For PR-creation guards (Dependabot, Renovate) and adjacent layers, see [docs/complementary.md](docs/complementary.md).

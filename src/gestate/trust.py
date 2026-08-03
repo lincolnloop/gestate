@@ -2,13 +2,15 @@
 
 Each supported tool stores its allowlist natively — gestate edits those files
 directly, preserving existing formatting via TOML and YAML round-trip libraries.
+npm's npmrc is line-based INI, edited in place.
 
-Unsupported tools (npm, deno, pip) raise UnsupportedToolError with a message
+Unsupported tools (deno, pip) raise UnsupportedToolError with a message
 explaining why.
 """
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -24,7 +26,6 @@ WriteResult = str  # "created" | "updated" | "unchanged" | "absent" | "removed"
 
 # Tools whose native mechanisms don't include per-package allowlists.
 UNSUPPORTED: dict[str, str] = {
-    "npm": "npm doesn't support per-package allowlists (tracked at npm/cli#8994).",
     "deno": "deno doesn't support per-package allowlists (--minimum-dependency-age is global).",
     "pip": "pip doesn't support per-package allowlists (uploaded-prior-to is global).",
 }
@@ -218,10 +219,62 @@ def _pnpm_untrust(path: Path, package: str) -> WriteResult:
     return "removed"
 
 
+# ── npm (INI .npmrc) ──────────────────────────────────────────────────────
+# npmrc stores arrays as repeated `key[]=value` lines. The release-age
+# exclusion is `min-release-age-exclude[]=<pkg>` (npm >= 11.17.0, npm/cli#8994).
+
+_NPM_EXCLUDE = "min-release-age-exclude[]"
+# Accept the canonical `key[]=` array form and the bare `key=` spelling.
+_NPM_EXCLUDE_RE = re.compile(r"^\s*min-release-age-exclude(\[\])?\s*=", re.IGNORECASE)
+
+
+def _npm_trusted(path: Path) -> list[str]:
+    if not path.exists():
+        return []
+    return [
+        line.split("=", 1)[1].strip()
+        for line in path.read_text().splitlines()
+        if _NPM_EXCLUDE_RE.match(line)
+    ]
+
+
+def _npm_trust(path: Path, package: str) -> WriteResult:
+    existed = path.exists()
+    if package in _npm_trusted(path):
+        return "unchanged"
+    lines = path.read_text().splitlines() if existed else []
+    lines.append(f"{_NPM_EXCLUDE}={package}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    return "updated" if existed else "created"
+
+
+def _npm_untrust(path: Path, package: str) -> WriteResult:
+    if not path.exists():
+        return "absent"
+    lines = path.read_text().splitlines()
+    kept = [
+        line
+        for line in lines
+        if not (
+            _NPM_EXCLUDE_RE.match(line)
+            and line.split("=", 1)[1].strip() == package
+        )
+    ]
+    if len(kept) == len(lines):
+        return "absent"
+    if any(line.strip() for line in kept):
+        path.write_text("\n".join(kept) + "\n")
+    else:
+        path.unlink()
+    return "removed"
+
+
 # ── Dispatch ───────────────────────────────────────────────────────────────
 
 # Per-tool implementation triples: (trusted_fn, trust_fn, untrust_fn)
 _TOOLS: dict[str, tuple] = {
+    "npm": (_npm_trusted, _npm_trust, _npm_untrust),
     "bun": (_bun_trusted, _bun_trust, _bun_untrust),
     "uv": (_uv_trusted, _uv_trust, _uv_untrust),
     "yarn": (_yarn_trusted, _yarn_trust, _yarn_untrust),
@@ -247,6 +300,7 @@ def get_path(tool: str, *, local: bool = False, base: Path | None = None) -> Pat
     # Global paths
     home = Path.home()
     paths = {
+        "npm": home / ".npmrc",
         "bun": home / ".bunfig.toml",
         "uv": home / ".config" / "uv" / "uv.toml",
         "yarn": home / ".yarnrc.yml",

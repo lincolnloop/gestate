@@ -52,9 +52,17 @@ exclude-newer-package = { gestate = false, setuptools = "30 days" }
 
 `= false` opts the package out entirely; a duration string applies a different window. Same syntax on the CLI: `--exclude-newer-package gestate=false`.
 
-## npm — not shipped
+## npm — `min-release-age-exclude`
 
-Tracked in [npm/cli#8994](https://github.com/npm/cli/issues/8994). Until then, `min-release-age` is global only.
+`~/.npmrc` (or project `.npmrc`):
+
+```ini
+min-release-age = 7
+min-release-age-exclude[]=@myorg/*
+min-release-age-exclude[]=my-internal-pkg
+```
+
+Exact names or `minimatch` globs; also exempts matching packages from the `before` cutoff. Requires npm ≥ 11.17.0.
 
 ## pip — no equivalent
 
