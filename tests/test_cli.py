@@ -216,3 +216,19 @@ class TestRevertLocal:
 
     def test_empty_repo_reverts_nothing(self, tmp_path: Path) -> None:
         assert revert_local(tmp_path) == []
+
+
+def test_build_rows_adds_uv_filter_when_value_already_set() -> None:
+    tools = {t: t == "uv" for t in TOOL_ORDER}
+    currents = {t: ("3 days" if t == "uv" else None) for t in TOOL_ORDER}
+    rows = build_rows(tools, currents, targets_for(3), scope="installed", uv_filter=False)
+    assert _rows_needing_apply(rows) == {"uv"}
+    rows = build_rows(tools, currents, targets_for(3), scope="installed", uv_filter=True)
+    assert _rows_needing_apply(rows) == set()
+
+
+def test_revert_removes_uv_filter_even_when_value_unset() -> None:
+    tools = {t: False for t in TOOL_ORDER}
+    currents = {t: None for t in TOOL_ORDER}
+    assert _rows_needing_apply(build_revert_rows(tools, currents, uv_filter=True)) == {"uv"}
+    assert _rows_needing_apply(build_revert_rows(tools, currents)) == set()

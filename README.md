@@ -31,7 +31,7 @@ Plain text output is used when stdout isn't a terminal (no Rich tables/colors).
 | bun  | `~/.bunfig.toml`         | `[install] minimumReleaseAge` (seconds) |
 | deno | shell profile            | `alias deno='command deno --minimum-dependency-age=P<N>D'` |
 | pip  | user pip config          | `global.uploaded-prior-to` (`P<N>D`) |
-| uv   | `~/.config/uv/uv.toml`   | `exclude-newer` (`"N days"`) |
+| uv   | `~/.config/uv/uv.toml`   | `exclude-newer` (`"N days"`), plus a [git filter](#keeping-uvlock-stable) for `uv.lock` |
 
 `gestate explain <tool>` prints that tool's current value and the exact mechanism `set` / `revert` use.
 
@@ -87,6 +87,25 @@ Supported tools: **bun**, **uv**, **yarn**, **pnpm**, **npm** (requires npm ≥ 
 - **deno**: no global config exists; the shell alias only covers interactive shells. For CI, pass `--minimum-dependency-age=P<N>D` to `deno install`/`deno update`, or commit a project `deno.json` with `"minimumDependencyAge": "P<N>D"`.
 - **npm trust**: requires npm ≥ 11.17.0. gestate skips npm with a note when the installed npm is older (global scope only — a project `.npmrc` is still written, since it's enforced by whoever installs). Early npm releases didn't honor `min-release-age-exclude` in `npx` or every reify path.
 - **pip exclude**: none — `global.uploaded-prior-to` is global only.
+- **uv lockfiles**: see [Keeping uv.lock stable](#keeping-uvlock-stable).
+
+## Keeping uv.lock stable
+
+uv writes the `exclude-newer` settings in effect into `uv.lock`'s `[options]`, including the ones from your global `uv.toml` ([astral-sh/uv#18775](https://github.com/astral-sh/uv/issues/18775)). Collaborators without that config strip them again, so the lock flip-flops between you, and a lock committed with them can trip `uv sync --locked` in CI or a Docker build.
+
+So when it configures uv, `gestate set` also adds a global git clean filter:
+
+- `filter.gestate-uv.clean = gestate uv-lock-clean %f` in your global git config (`uvx gestate …` if `gestate` isn't on your `PATH`)
+- `uv.lock filter=gestate-uv` in your global attributes file (`core.attributesFile`, else `~/.config/git/attributes`)
+
+Git then sees each `uv.lock` without the entries that came only from your global config, while uv keeps them in your working copy. Anything the project sets itself (`uv.toml`, or `[tool.uv]` in `pyproject.toml`, next to the lock) is left alone, as is every other option. `gestate revert` removes the filter.
+
+Things to know:
+
+- A repo whose committed `uv.lock` already contains your global settings shows the lock as modified; commit it to drop them.
+- After a pull changes `uv.lock` and uv rewrites it, `git status` can list it as modified with an empty `git diff`: git sees the size change before it runs the filter. `git add uv.lock` clears it and stages nothing.
+- If gestate can't run, git uses the file unfiltered, so the worst case is the old churn.
+- Committing the setting with `gestate set N --local` is the other fix: everyone, CI included, then resolves the same way.
 
 For PR-creation guards (Dependabot, Renovate) and adjacent layers, see [docs/complementary.md](docs/complementary.md).
 

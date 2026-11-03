@@ -37,6 +37,7 @@ from .local import (
     remove_project_config,
     write_project_config,
 )
+from . import uvlock
 from .trust import (
     SUPPORTED,
     UNSUPPORTED,
@@ -129,8 +130,9 @@ TOOL_META = {
         "config": "~/.config/uv/uv.toml",
         "key": "exclude-newer",
         "unit": "relative duration string ('N days')",
-        "set": 'set exclude-newer = "<N> days" and exclude-newer-package.gestate = false (self-exempt for updates)',
-        "revert": "remove both keys; delete file if empty",
+        "set": 'set exclude-newer = "<N> days" and exclude-newer-package.gestate = false (self-exempt for updates); '
+        "add a global git filter (filter.gestate-uv) that keeps these out of committed uv.lock files",
+        "revert": "remove both keys (delete file if empty) and the git filter",
     },
 }
 
@@ -243,8 +245,13 @@ def build_rows(
     targets: dict[str, tuple[str, str]],
     scope: str,
     yarn_supported: bool = True,
+    uv_filter: bool = True,
 ) -> list[tuple[str, str, str, bool]]:
-    """Build (tool, current_display, action_display, needs_apply) rows."""
+    """Build (tool, current_display, action_display, needs_apply) rows.
+
+    *uv_filter* is whether the uv.lock git filter is in place; uv needs applying
+    without it, even when its value is already set.
+    """
     rows = []
     for tool in TOOL_ORDER:
         target_val, target_disp = targets[tool]
@@ -286,6 +293,8 @@ def build_rows(
 
         if current is None:
             rows.append((tool, "[dim]unset[/]", f"[green]set[/] {target_disp}", True))
+        elif current == target_val and tool == "uv" and not uv_filter:
+            rows.append((tool, current, "[green]add[/] uv.lock git filter", True))
         elif current == target_val:
             rows.append((tool, current, "[dim]already set[/]", False))
         else:
@@ -392,6 +401,7 @@ def build_revert_rows(
     tools: dict[str, bool],
     currents: dict[str, str | None],
     yarn_supported: bool = True,
+    uv_filter: bool = False,
 ) -> list[tuple[str, str, str, bool]]:
     """Build (tool, current_display, action_display, needs_apply) rows for revert."""
     cli_tools = {"npm", "pnpm", "yarn", "pip"}
@@ -427,11 +437,30 @@ def build_revert_rows(
             continue
 
         # bun, uv — file-based, act regardless of binary presence
-        if current is None:
+        if current is None and tool == "uv" and uv_filter:
+            rows.append((tool, "[dim]unset[/]", "[yellow]remove[/] uv.lock git filter", True))
+        elif current is None:
             rows.append((tool, "[dim]unset[/]", "[dim]skip[/]", False))
         else:
             rows.append((tool, current, f"[yellow]remove[/] (was {current})", True))
     return rows
+
+
+def _uv_filter_state() -> bool:
+    return bool(shutil.which("git")) and uvlock.filter_installed()
+
+
+def _do_uv_lock_clean(path: str) -> int:
+    """git's clean filter for uv.lock: stdin → stdout, never fails."""
+    data = sys.stdin.buffer.read()
+    try:
+        text = data.decode()
+    except UnicodeDecodeError:
+        sys.stdout.buffer.write(data)
+        return 0
+    out = uvlock.clean(text, Path(path), uv_config_path())
+    sys.stdout.buffer.write(out.encode())
+    return 0
 
 
 def _read_currents(tools: dict[str, bool]) -> dict[str, str | None]:
@@ -452,7 +481,9 @@ def _do_revert(
     *,
     confirm: bool = True,
 ) -> int:
-    rows = build_revert_rows(tools, currents, yarn_supported=yarn_ok)
+    rows = build_revert_rows(
+        tools, currents, yarn_supported=yarn_ok, uv_filter=_uv_filter_state()
+    )
     _print_plan(rows, title="Revert plan")
 
     pending = {r[0] for r in rows if r[3]}
@@ -517,9 +548,11 @@ def _do_revert(
         uv_cfg = uv_config_path()
 
         def _uv() -> None:
-            unset_uv_exclude_newer(uv_cfg)
-            msg = "removed" if not uv_cfg.exists() else "key removed"
-            console.print(f"[green]uv[/] {msg} ({uv_cfg})")
+            if unset_uv_exclude_newer(uv_cfg):
+                msg = "removed" if not uv_cfg.exists() else "key removed"
+                console.print(f"[green]uv[/] {msg} ({uv_cfg})")
+            if shutil.which("git") and uvlock.remove_filter():
+                console.print("[green]uv[/] uv.lock git filter removed")
 
         _run(failures, "uv", _uv)
 
@@ -551,7 +584,15 @@ def _do_set(
         )
 
     targets = targets_for(days)
-    rows = build_rows(tools, currents, targets, scope, yarn_supported=yarn_ok)
+    rows = build_rows(
+        tools,
+        currents,
+        targets,
+        scope,
+        yarn_supported=yarn_ok,
+        uv_filter=not shutil.which("git")
+        or uvlock.filter_installed(uvlock.default_runner()),
+    )
 
     console.print()
     _print_plan(rows)
@@ -629,8 +670,14 @@ def _do_set(
         uv_cfg = uv_config_path()
 
         def _uv() -> None:
-            set_uv_exclude_newer(uv_cfg, f"{days} days")
-            console.print(f"[green]uv[/] configured ({uv_cfg})")
+            if set_uv_exclude_newer(uv_cfg, f"{days} days"):
+                console.print(f"[green]uv[/] configured ({uv_cfg})")
+            if shutil.which("git") and uvlock.install_filter():
+                console.print(
+                    f"[green]uv[/] git filter keeps it out of committed uv.lock files "
+                    f"({uvlock.attributes_path()}); a repo whose uv.lock already has it "
+                    "will show the lock modified until you commit it without"
+                )
             profile = detect_profile()
             if remove_uv_env_export(profile):
                 console.print(
@@ -989,7 +1036,14 @@ def _main() -> int:
     trust_p.add_argument("--local", action="store_true", help="Edit per-project config instead of global.")
     trust_p.add_argument("--rm", metavar="PACKAGE", help="Remove a package from the allowlist.")
 
+    # git's clean filter for uv.lock (installed by `set`), not for people
+    clean_p = sub.add_parser("uv-lock-clean")
+    clean_p.add_argument("path")
+
     args = parser.parse_args()
+
+    if args.command == "uv-lock-clean":
+        return _do_uv_lock_clean(args.path)
 
     if args.command == "explain":
         return _do_explain(args.tool)
