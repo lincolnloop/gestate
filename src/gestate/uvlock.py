@@ -92,9 +92,20 @@ def strip_global(lock: str, global_cfg: dict, project_cfg: dict) -> str:
     return "".join(out + rest)
 
 
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").lower() not in ("", "0", "false", "no", "off")
+
+
 def clean(lock: str, lock_path: Path, global_path: Path) -> str:
+    """*global_path* is the user config uv reads (UV_CONFIG_FILE when that's set)."""
+    if _env_flag("UV_NO_CONFIG"):  # uv read no config files, so none of this is theirs
+        return lock
     try:
-        project = project_config(lock_path.parent)
+        # with UV_CONFIG_FILE, uv reads only that file and ignores the project's config
+        if os.environ.get("UV_CONFIG_FILE"):
+            project = {}
+        else:
+            project = project_config(lock_path.parent)
         # set per project (direnv, CI), so the lock's exclude-newer is the project's
         if os.environ.get("UV_EXCLUDE_NEWER"):
             project = {**project, "exclude-newer": os.environ["UV_EXCLUDE_NEWER"]}
@@ -107,15 +118,29 @@ def clean(lock: str, lock_path: Path, global_path: Path) -> str:
 
 
 def _git_config(*args: str) -> str | None:
+    """Write to (or read only) the global config file itself."""
     result = subprocess.run(
         ["git", "config", "--global", *args], capture_output=True, text=True
     )
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def _git_get(key: str) -> str | None:
+    """A setting's effective value outside any repo: system + global, with includes."""
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")}
+    result = subprocess.run(
+        ["git", "config", "--includes", "--get", key],
+        capture_output=True,
+        text=True,
+        cwd=Path.home().anchor or "/",
+        env=env,
+    )
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
 def attributes_path() -> Path:
-    """Git's global attributes file: core.attributesFile, else the XDG default."""
-    configured = _git_config("--get", "core.attributesFile")
+    """The attributes file git actually reads: core.attributesFile, else XDG's."""
+    configured = _git_get("core.attributesFile")
     if configured:
         return Path(configured).expanduser()
     base = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
@@ -132,12 +157,18 @@ def _command(runner: str) -> str:
 
 
 def _has_attr(path: Path) -> bool:
-    return path.exists() and ATTR_LINE in path.read_text().splitlines()
+    """Any uncommented line using our filter, including one written by hand."""
+    if not path.exists():
+        return False
+    return any(
+        f"filter={FILTER}" in line.split() and not line.lstrip().startswith("#")
+        for line in path.read_text().splitlines()
+    )
 
 
 def filter_installed(runner: str | None = None) -> bool:
     """Whether the filter is set up (with exactly *runner*'s command, when given)."""
-    current = _git_config("--get", f"filter.{FILTER}.clean")
+    current = _git_get(f"filter.{FILTER}.clean")
     if current is None or (runner is not None and current != _command(runner)):
         return False
     return _has_attr(attributes_path())
@@ -165,8 +196,9 @@ def remove_filter() -> bool:
     """Remove the filter from the global git config. Returns whether anything changed."""
     changed = _git_config("--remove-section", f"filter.{FILTER}") is not None
     attrs = attributes_path()
-    if _has_attr(attrs):
-        kept = [line for line in attrs.read_text().splitlines() if line != ATTR_LINE]
+    lines = attrs.read_text().splitlines() if attrs.exists() else []
+    if ATTR_LINE in lines:  # only our own line: one written by hand is the user's
+        kept = [line for line in lines if line != ATTR_LINE]
         if any(line.strip() for line in kept):
             attrs.write_text("\n".join(kept) + "\n")
         else:

@@ -232,3 +232,20 @@ def test_revert_removes_uv_filter_even_when_value_unset() -> None:
     currents = {t: None for t in TOOL_ORDER}
     assert _rows_needing_apply(build_revert_rows(tools, currents, uv_filter=True)) == {"uv"}
     assert _rows_needing_apply(build_revert_rows(tools, currents)) == set()
+
+
+def test_uv_config_path_honours_uv_config_file(monkeypatch, tmp_path) -> None:
+    from gestate.detect import uv_config_path
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("UV_CONFIG_FILE", raising=False)
+    assert uv_config_path() == tmp_path / "xdg" / "uv" / "uv.toml"
+    monkeypatch.setenv("UV_CONFIG_FILE", str(tmp_path / "custom.toml"))
+    assert uv_config_path() == tmp_path / "custom.toml"
+
+
+def test_trust_uses_the_uv_config_path(monkeypatch, tmp_path) -> None:
+    from gestate.trust import get_path
+
+    monkeypatch.setenv("UV_CONFIG_FILE", str(tmp_path / "custom.toml"))
+    assert get_path("uv") == tmp_path / "custom.toml"

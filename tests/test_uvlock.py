@@ -114,6 +114,7 @@ def git_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
     monkeypatch.delenv("GIT_CONFIG_GLOBAL", raising=False)
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
     return tmp_path
 
 
@@ -202,3 +203,77 @@ def test_uv_exclude_newer_env_counts_as_project_setting(
     assert uvlock.clean(lock, lock_path, global_cfg) == lock
     monkeypatch.delenv("UV_EXCLUDE_NEWER")
     assert uvlock.clean(lock, lock_path, global_cfg) == HEAD + PACKAGES
+
+
+def test_attributes_path_follows_includes(git_home: Path) -> None:
+    extra = git_home / ".gitconfig-extra"
+    extra.write_text("[core]\n\tattributesFile = ~/inc-attrs\n")
+    subprocess.run(
+        ["git", "config", "--global", "include.path", str(extra)], check=True
+    )
+    assert uvlock.attributes_path() == git_home / "inc-attrs"
+    uvlock.install_filter("gestate")
+    repo = git_home / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "uv.lock").write_text("")
+    out = subprocess.run(
+        ["git", "check-attr", "filter", "uv.lock"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert out.strip() == "uv.lock: filter: gestate-uv"
+
+
+def test_attributes_path_sees_system_config(
+    git_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    system = git_home / "system.gitconfig"
+    system.write_text(f"[core]\n\tattributesFile = {git_home}/sys-attrs\n")
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(system))
+    assert uvlock.attributes_path() == git_home / "sys-attrs"
+
+
+def test_hand_written_attribute_counts_as_installed(git_home: Path) -> None:
+    attrs = git_home / ".config" / "git" / "attributes"
+    attrs.parent.mkdir(parents=True)
+    attrs.write_text("**/uv.lock   filter=gestate-uv\n")
+    uvlock.install_filter("gestate")
+    assert attrs.read_text() == "**/uv.lock   filter=gestate-uv\n"
+    assert uvlock.filter_installed("gestate")
+    uvlock.remove_filter()  # the user's own line is theirs to remove
+    assert attrs.read_text() == "**/uv.lock   filter=gestate-uv\n"
+
+
+def test_commented_attribute_is_not_installed(git_home: Path) -> None:
+    attrs = git_home / ".config" / "git" / "attributes"
+    attrs.parent.mkdir(parents=True)
+    attrs.write_text("# uv.lock filter=gestate-uv\n")
+    uvlock.install_filter("gestate")
+    assert attrs.read_text().endswith("\nuv.lock filter=gestate-uv\n")
+
+
+def test_uv_config_file_replaces_global_and_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # uv reads only UV_CONFIG_FILE: the project's [tool.uv] is ignored too
+    custom = tmp_path / "custom.toml"
+    custom.write_text('exclude-newer = "9 days"\n')
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "pyproject.toml").write_text(
+        '[tool.uv]\nexclude-newer = "5 days"\n'
+    )
+    lock = HEAD + RELATIVE.replace("P3D", "P9D") + PACKAGES
+    monkeypatch.setenv("UV_CONFIG_FILE", str(custom))
+    out = uvlock.clean(lock, tmp_path / "proj" / "uv.lock", custom)
+    assert "exclude-newer-span" not in out
+
+
+def test_uv_no_config_leaves_lock_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    global_cfg = tmp_path / "uv.toml"
+    global_cfg.write_text('exclude-newer = "3 days"\n')
+    lock = HEAD + RELATIVE + PACKAGES
+    monkeypatch.setenv("UV_NO_CONFIG", "1")
+    assert uvlock.clean(lock, tmp_path / "proj" / "uv.lock", global_cfg) == lock

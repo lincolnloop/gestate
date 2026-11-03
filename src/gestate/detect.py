@@ -73,6 +73,9 @@ def detect_profile() -> Path:
 
 
 def uv_config_path() -> Path:
+    """The user uv.toml uv reads: UV_CONFIG_FILE when set (uv then reads only that)."""
+    if os.environ.get("UV_CONFIG_FILE"):
+        return Path(os.environ["UV_CONFIG_FILE"]).expanduser()
     base = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
     return base / "uv" / "uv.toml"
 

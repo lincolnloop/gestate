@@ -1,6 +1,7 @@
 """Rich-formatted CLI orchestrator."""
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -671,7 +672,13 @@ def _do_set(
 
         def _uv() -> None:
             if set_uv_exclude_newer(uv_cfg, f"{days} days"):
-                console.print(f"[green]uv[/] configured ({uv_cfg})")
+                via = " from UV_CONFIG_FILE" if os.environ.get("UV_CONFIG_FILE") else ""
+                console.print(f"[green]uv[/] configured ({uv_cfg}{via})")
+            if uvlock._env_flag("UV_NO_CONFIG"):
+                console.print(
+                    "[yellow]uv[/] UV_NO_CONFIG is set, so uv ignores config files "
+                    "and this setting has no effect until it's unset"
+                )
             if shutil.which("git") and uvlock.install_filter():
                 console.print(
                     f"[green]uv[/] git filter keeps it out of committed uv.lock files "

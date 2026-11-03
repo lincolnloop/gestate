@@ -88,6 +88,7 @@ Supported tools: **bun**, **uv**, **yarn**, **pnpm**, **npm** (requires npm ≥ 
 - **npm trust**: requires npm ≥ 11.17.0. gestate skips npm with a note when the installed npm is older (global scope only — a project `.npmrc` is still written, since it's enforced by whoever installs). Early npm releases didn't honor `min-release-age-exclude` in `npx` or every reify path.
 - **pip exclude**: none — `global.uploaded-prior-to` is global only.
 - **uv lockfiles**: see [Keeping uv.lock stable](#keeping-uvlock-stable).
+- **uv config location**: with `UV_CONFIG_FILE` set, uv reads only that file (not `~/.config/uv/uv.toml`, nor the project's `[tool.uv]`), so gestate writes there instead. With `UV_NO_CONFIG` set, uv reads no config at all and `set` warns that the gate has no effect.
 
 ## Keeping uv.lock stable
 

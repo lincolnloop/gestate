@@ -17,6 +17,7 @@ from pathlib import Path
 import tomli_w
 from ruamel.yaml import YAML
 
+from .detect import uv_config_path
 from .local import PROJECT_FILES
 
 _yaml = YAML()
@@ -302,7 +303,7 @@ def get_path(tool: str, *, local: bool = False, base: Path | None = None) -> Pat
     paths = {
         "npm": home / ".npmrc",
         "bun": home / ".bunfig.toml",
-        "uv": home / ".config" / "uv" / "uv.toml",
+        "uv": uv_config_path(),
         "yarn": home / ".yarnrc.yml",
         "pnpm": home / "pnpm-workspace.yaml",
     }
