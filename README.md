@@ -98,7 +98,7 @@ So when it configures uv, `gestate set` also adds a global git clean filter:
 - `filter.gestate-uv.clean = gestate uv-lock-clean %f` in your global git config (`uvx gestate …` if `gestate` isn't on your `PATH`)
 - `uv.lock filter=gestate-uv` in your global attributes file (`core.attributesFile`, else `~/.config/git/attributes`)
 
-Git then sees each `uv.lock` without the entries that came only from your global config, while uv keeps them in your working copy. Anything the project sets itself (`uv.toml`, or `[tool.uv]` in `pyproject.toml`, next to the lock) is left alone, as is every other option. `gestate revert` removes the filter.
+Git then sees each `uv.lock` without the entries that came only from your global config, while uv keeps them in your working copy. Anything the project sets itself (`uv.toml`, or `[tool.uv]` in `pyproject.toml`, next to the lock) is left alone, as is every other option. A `UV_EXCLUDE_NEWER` in the environment counts as the project's too, since `gestate set` clears it from your shell profile and what's left is per-project (direnv, CI). `gestate revert` removes the filter.
 
 Things to know:
 

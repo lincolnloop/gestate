@@ -675,8 +675,10 @@ def _do_set(
             if shutil.which("git") and uvlock.install_filter():
                 console.print(
                     f"[green]uv[/] git filter keeps it out of committed uv.lock files "
-                    f"({uvlock.attributes_path()}); a repo whose uv.lock already has it "
-                    "will show the lock modified until you commit it without"
+                    f"({uvlock.attributes_path()}). A repo whose committed uv.lock "
+                    "already has it shows the lock modified until you commit it without. "
+                    "After a pull, `git status` may list uv.lock with an empty diff; "
+                    "`git add uv.lock` clears it"
                 )
             profile = detect_profile()
             if remove_uv_env_export(profile):

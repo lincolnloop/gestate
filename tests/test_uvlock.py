@@ -48,7 +48,10 @@ def test_project_package_entries_are_kept() -> None:
         lock, GLOBAL, {"exclude-newer-package": {"gestate": False}}
     )
     assert (
-        out == HEAD + "[options.exclude-newer-package]\ngestate = false\n\n" + PACKAGES
+        out
+        == HEAD
+        + "[options]\n\n[options.exclude-newer-package]\ngestate = false\n\n"
+        + PACKAGES
     )
 
 
@@ -93,7 +96,7 @@ def test_clean_reads_configs_from_disk(tmp_path: Path) -> None:
     assert (
         out
         == HEAD
-        + "[options.exclude-newer-package]\ndjango-mjml-templates = false\n\n"
+        + "[options]\n\n[options.exclude-newer-package]\ndjango-mjml-templates = false\n\n"
         + PACKAGES
     )
 
@@ -163,3 +166,39 @@ def test_install_updates_a_stale_command(git_home: Path) -> None:
         _git("config", "--global", "filter.gestate-uv.clean")
         == "gestate uv-lock-clean %f"
     )
+
+
+def test_bare_options_header_kept_when_a_sub_table_survives() -> None:
+    # uv writes an empty [options] above [options.exclude-newer-package]
+    lock = HEAD + RELATIVE + PACKAGES
+    out = uvlock.strip_global(
+        lock, GLOBAL, {"exclude-newer-package": {"gestate": False}}
+    )
+    assert out == (
+        HEAD
+        + "[options]\n\n[options.exclude-newer-package]\ngestate = false\n\n"
+        + PACKAGES
+    )
+
+
+def test_bare_options_header_dropped_when_everything_goes() -> None:
+    lock = (
+        HEAD
+        + "[options]\n\n[options.exclude-newer-package]\ngestate = false\n\n"
+        + PACKAGES
+    )
+    cfg = {"exclude-newer-package": {"gestate": False}}
+    assert uvlock.strip_global(lock, cfg, {}) == HEAD + PACKAGES
+
+
+def test_uv_exclude_newer_env_counts_as_project_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    global_cfg = tmp_path / "uv.toml"
+    global_cfg.write_text('exclude-newer = "3 days"\n')
+    lock = HEAD + '[options]\nexclude-newer = "2026-10-10T00:00:00Z"\n\n' + PACKAGES
+    lock_path = tmp_path / "proj" / "uv.lock"
+    monkeypatch.setenv("UV_EXCLUDE_NEWER", "2026-10-10T00:00:00Z")
+    assert uvlock.clean(lock, lock_path, global_cfg) == lock
+    monkeypatch.delenv("UV_EXCLUDE_NEWER")
+    assert uvlock.clean(lock, lock_path, global_cfg) == HEAD + PACKAGES

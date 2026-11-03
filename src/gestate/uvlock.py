@@ -64,33 +64,41 @@ def strip_global(lock: str, global_cfg: dict, project_cfg: dict) -> str:
             return _norm(m.group(2)) in strip_pkgs
         return False
 
-    out: list[str] = []
-    block: list[str] = []
-    table = ""
+    # (table header, lines) for everything before the package list
+    blocks: list[tuple[str, list[str]]] = [("", [])]
     lines = lock.splitlines(keepends=True)
+    rest: list[str] = []
     for i, line in enumerate(lines):
+        if line.startswith("[["):  # the package list: never touched
+            rest = lines[i:]
+            break
         if line.startswith("["):
-            out += _finish(table, block)
-            if line.startswith("[["):  # the package list: never touched
-                return "".join(out + lines[i:])
-            table, block = line.strip(), [line]
+            blocks.append((line.strip(), [line]))
+        elif not drop(blocks[-1][0], line):
+            blocks[-1][1].append(line)
+
+    def emptied(block: list[str]) -> bool:
+        return not any(line.strip() for line in block[1:])
+
+    # uv writes a bare [options] above any [options.*] table, so it goes only with them
+    subtables = any(t.startswith("[options.") and not emptied(b) for t, b in blocks)
+    out: list[str] = []
+    for table, block in blocks:
+        if table.startswith("[options.") and emptied(block):
             continue
-        if not drop(table, line):
-            block.append(line)
-    out += _finish(table, block)
-    return "".join(out)
-
-
-def _finish(table: str, block: list[str]) -> list[str]:
-    """Drop an options table we emptied, along with its trailing blank line."""
-    if table.startswith("[options") and not any(line.strip() for line in block[1:]):
-        return []
-    return block
+        if table == "[options]" and emptied(block) and not subtables:
+            continue
+        out += block
+    return "".join(out + rest)
 
 
 def clean(lock: str, lock_path: Path, global_path: Path) -> str:
     try:
-        return strip_global(lock, _load(global_path), project_config(lock_path.parent))
+        project = project_config(lock_path.parent)
+        # set per project (direnv, CI), so the lock's exclude-newer is the project's
+        if os.environ.get("UV_EXCLUDE_NEWER"):
+            project = {**project, "exclude-newer": os.environ["UV_EXCLUDE_NEWER"]}
+        return strip_global(lock, _load(global_path), project)
     except Exception:  # a filter must never lose the file
         return lock
 
