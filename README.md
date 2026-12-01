@@ -79,6 +79,25 @@ gestate trust --python              # list Python ecosystem only
 
 The `--python` / `--node` flags are optional — gestate auto-detects the ecosystem from scoped packages (`@scope/name` → Node) or the current directory (`pyproject.toml` → Python, `package.json` → Node). When it can't tell, it asks you to specify.
 
+### Trusting a package doesn't trust its dependencies
+
+An exemption covers the names you give it, nothing else. Tools released from a monorepo often pin their own sibling packages at exactly the same fresh version, so trusting only the tool still fails. `wrangler`, for example, pins a same-day `miniflare` and `@cloudflare/workers-utils`, and `workerd` with its `@cloudflare/workerd-*` platform binaries:
+
+```
+npm error notarget No matching version found for miniflare@5.20261129.0-beta with a date before …
+```
+
+Trust the publisher's scope as well, plus any of its packages outside the scope:
+
+```
+gestate trust wrangler --node
+gestate trust '@cloudflare/*'
+gestate trust miniflare --node
+gestate trust workerd --node
+```
+
+If the install still fails, the error names the next blocked package: check it comes from the same publisher, trust it, and retry. Third-party dependencies are rarely the problem, since they're usually older than the delay. Each exemption covers every future version of that package, so keep the list to publishers you'd trust with a same-day release.
+
 Supported tools: **bun**, **uv**, **yarn**, **pnpm**, **npm** (requires npm ≥ 11.17.0). **deno** and **pip** don't support per-package allowlists and print a warning. For manual config details, see [docs/allowlists.md](docs/allowlists.md).
 
 ## Caveats

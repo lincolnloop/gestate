@@ -2,6 +2,25 @@
 
 Each manager (where supported) lets you exempt specific packages from the release-age delay. Useful for your own org's packages and trusted hotfixes.
 
+## Trusting a package doesn't trust its dependencies
+
+Exemptions match package names only. Tools released from a monorepo often pin their own sibling packages at exactly the same fresh version, so exempting only the tool still fails. `wrangler`, for example, pins a same-day `miniflare` and `@cloudflare/workers-utils`, and `workerd` with its `@cloudflare/workerd-*` platform binaries:
+
+```
+npm error notarget No matching version found for miniflare@5.20261129.0-beta with a date before …
+```
+
+Exempt the publisher's scope as well, plus any of its packages outside the scope:
+
+```sh
+gestate trust wrangler --node
+gestate trust '@cloudflare/*'
+gestate trust miniflare --node
+gestate trust workerd --node
+```
+
+If the install still fails, the error names the next blocked package: check it comes from the same publisher, exempt it, and retry. Third-party dependencies are rarely the problem, since they're usually older than the delay. Each exemption covers every future version of that package, so keep the list to publishers you'd trust with a same-day release.
+
 ## bun — `minimumReleaseAgeExcludes`
 
 `~/.bunfig.toml`:
